@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
+import 'package:app_asistencia/services/attendance_service.dart';
+import 'package:app_asistencia/services/token_service.dart';
+import 'package:app_asistencia/models/today_attendance.dart';
 
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({super.key});
@@ -15,6 +18,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   DateTime? lunchInAt;
   // Stores recent permission requests
   final List<Map<String, dynamic>> _permissions = [];
+  
+  // Loading states for each button
+  bool _isCheckingIn = false;
+  bool _isLunchOut = false;
+  bool _isLunchIn = false;
+  bool _isCheckingOut = false;
+  
+  // Asistencias del día
+  TodayAttendanceResponse? _todayAttendance;
+  bool _isLoadingTodayAttendance = false;
 
   final List<Map<String, dynamic>> mockHistory = List.generate(7, (index) {
     final DateTime day = DateTime.now().subtract(Duration(days: index));
@@ -34,31 +47,176 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     };
   });
 
-  void _checkIn() {
-    setState(() {
-      checkInAt = DateTime.now();
-      lunchOutAt = null;
-      lunchInAt = null;
-      checkOutAt = null;
-    });
+  @override
+  void initState() {
+    super.initState();
+    _loadTodayAttendance();
   }
 
-  void _lunchOut() {
+  /// Carga las asistencias del día actual
+  Future<void> _loadTodayAttendance() async {
     setState(() {
-      lunchOutAt = DateTime.now();
+      _isLoadingTodayAttendance = true;
     });
+
+    try {
+      final response = await AttendanceService.obtenerAsistenciasHoy();
+      
+      if (mounted) {
+        setState(() {
+          _todayAttendance = response;
+          _isLoadingTodayAttendance = false;
+        });
+
+        if (response.success) {
+          print('✅ Asistencias del día cargadas: ${response.asistencias.length} registros');
+          for (final asistencia in response.asistencias) {
+            print('📋 Asistencia: ${asistencia.tipo} - ${asistencia.hora}');
+          }
+        } else {
+          print('⚠️ Error cargando asistencias: ${response.message}');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoadingTodayAttendance = false;
+        });
+      }
+      print('❌ Error cargando asistencias del día: $e');
+    }
   }
 
-  void _lunchIn() {
+
+  Future<void> _checkIn() async {
+    if (_isCheckingIn) return;
+    
     setState(() {
-      lunchInAt = DateTime.now();
+      _isCheckingIn = true;
     });
+
+    try {
+      final response = await AttendanceService.marcarAsistencia(
+        tipo: AttendanceService.entrada,
+      );
+
+      if (response.success) {
+        // Recargar asistencias del día para actualizar la UI
+        await _loadTodayAttendance();
+        _showSuccessMessage(response.message);
+      } else {
+        _showErrorMessage(response.error ?? 'Error al marcar entrada');
+      }
+    } catch (e) {
+      _showErrorMessage('Error inesperado: $e');
+    } finally {
+      setState(() {
+        _isCheckingIn = false;
+      });
+    }
   }
 
-  void _checkOut() {
+  Future<void> _lunchOut() async {
+    if (_isLunchOut) return;
+    
     setState(() {
-      checkOutAt = DateTime.now();
+      _isLunchOut = true;
     });
+
+    try {
+      final response = await AttendanceService.marcarAsistencia(
+        tipo: AttendanceService.salidaAlmuerzo,
+      );
+
+      if (response.success) {
+        // Recargar asistencias del día para actualizar la UI
+        await _loadTodayAttendance();
+        _showSuccessMessage(response.message);
+      } else {
+        _showErrorMessage(response.error ?? 'Error al marcar salida a almuerzo');
+      }
+    } catch (e) {
+      _showErrorMessage('Error inesperado: $e');
+    } finally {
+      setState(() {
+        _isLunchOut = false;
+      });
+    }
+  }
+
+  Future<void> _lunchIn() async {
+    if (_isLunchIn) return;
+    
+    setState(() {
+      _isLunchIn = true;
+    });
+
+    try {
+      final response = await AttendanceService.marcarAsistencia(
+        tipo: AttendanceService.entradaAlmuerzo,
+      );
+
+      if (response.success) {
+        // Recargar asistencias del día para actualizar la UI
+        await _loadTodayAttendance();
+        _showSuccessMessage(response.message);
+      } else {
+        _showErrorMessage(response.error ?? 'Error al marcar entrada de almuerzo');
+      }
+    } catch (e) {
+      _showErrorMessage('Error inesperado: $e');
+    } finally {
+      setState(() {
+        _isLunchIn = false;
+      });
+    }
+  }
+
+  Future<void> _checkOut() async {
+    if (_isCheckingOut) return;
+    
+    setState(() {
+      _isCheckingOut = true;
+    });
+
+    try {
+      final response = await AttendanceService.marcarAsistencia(
+        tipo: AttendanceService.salida,
+      );
+
+      if (response.success) {
+        // Recargar asistencias del día para actualizar la UI
+        await _loadTodayAttendance();
+        _showSuccessMessage(response.message);
+      } else {
+        _showErrorMessage(response.error ?? 'Error al marcar salida');
+      }
+    } catch (e) {
+      _showErrorMessage('Error inesperado: $e');
+    } finally {
+      setState(() {
+        _isCheckingOut = false;
+      });
+    }
+  }
+
+  Future<void> _logout() async {
+    try {
+      // Limpiar sesión (token y usuario)
+      await TokenService.clearSession();
+      print('🚪 AttendanceScreen: Sesión cerrada exitosamente');
+      
+      // Navegar al login
+      if (mounted) {
+        Navigator.of(context).pushReplacementNamed('/');
+      }
+    } catch (e) {
+      print('❌ AttendanceScreen: Error al cerrar sesión: $e');
+      // Aún así navegar al login
+      if (mounted) {
+        Navigator.of(context).pushReplacementNamed('/');
+      }
+    }
   }
 
   Future<void> _requestPermission() async {
@@ -111,13 +269,59 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }
   }
 
+  void _showSuccessMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _showErrorMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.error, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: 'Cerrar',
+          textColor: Colors.white,
+          onPressed: () {
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
-    final bool canCheckIn = checkInAt == null;
-    final bool canLunchOut = checkInAt != null && lunchOutAt == null;
-    final bool canLunchIn = lunchOutAt != null && lunchInAt == null;
-    final bool canCheckOut = lunchInAt != null && checkOutAt == null;
+    
+    // Usar las asistencias del servidor para determinar qué botones están disponibles
+    final bool hasEntrada = _todayAttendance?.hasAttendanceType(AttendanceService.entrada) ?? false;
+    final bool hasSalidaAlmuerzo = _todayAttendance?.hasAttendanceType(AttendanceService.salidaAlmuerzo) ?? false;
+    final bool hasEntradaAlmuerzo = _todayAttendance?.hasAttendanceType(AttendanceService.entradaAlmuerzo) ?? false;
+    final bool hasSalida = _todayAttendance?.hasAttendanceType(AttendanceService.salida) ?? false;
+    
+    final bool canCheckIn = !hasEntrada;
+    final bool canLunchOut = hasEntrada && !hasSalidaAlmuerzo;
+    final bool canLunchIn = hasSalidaAlmuerzo && !hasEntradaAlmuerzo;
+    final bool canCheckOut = hasEntradaAlmuerzo && !hasSalida;
 
     return Scaffold(
       appBar: AppBar(
@@ -125,7 +329,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         actions: [
           IconButton(
             tooltip: 'Salir',
-            onPressed: () => Navigator.of(context).pushReplacementNamed('/'),
+            onPressed: _logout,
             icon: const Icon(Icons.logout),
           )
         ],
@@ -150,33 +354,25 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   children: [
                     _SummaryCard(
                       title: 'Entrada',
-                      value: checkInAt == null
-                          ? '--:--'
-                          : '${checkInAt!.hour.toString().padLeft(2, '0')}:${checkInAt!.minute.toString().padLeft(2, '0')}',
+                      value: _todayAttendance?.getTimeByType(AttendanceService.entrada) ?? '--:--',
                       color: colors.primary,
                       icon: Icons.login_rounded,
                     ),
                     _SummaryCard(
                       title: 'Salida almuerzo',
-                      value: lunchOutAt == null
-                          ? '--:--'
-                          : '${lunchOutAt!.hour.toString().padLeft(2, '0')}:${lunchOutAt!.minute.toString().padLeft(2, '0')}',
+                      value: _todayAttendance?.getTimeByType(AttendanceService.salidaAlmuerzo) ?? '--:--',
                       color: Colors.orange,
                       icon: Icons.restaurant_menu,
                     ),
                     _SummaryCard(
                       title: 'Entrada almuerzo',
-                      value: lunchInAt == null
-                          ? '--:--'
-                          : '${lunchInAt!.hour.toString().padLeft(2, '0')}:${lunchInAt!.minute.toString().padLeft(2, '0')}',
+                      value: _todayAttendance?.getTimeByType(AttendanceService.entradaAlmuerzo) ?? '--:--',
                       color: Colors.teal,
                       icon: Icons.replay_circle_filled,
                     ),
                     _SummaryCard(
                       title: 'Salida trabajo',
-                      value: checkOutAt == null
-                          ? '--:--'
-                          : '${checkOutAt!.hour.toString().padLeft(2, '0')}:${checkOutAt!.minute.toString().padLeft(2, '0')}',
+                      value: _todayAttendance?.getTimeByType(AttendanceService.salida) ?? '--:--',
                       color: colors.tertiary,
                       icon: Icons.logout_rounded,
                     ),
@@ -204,11 +400,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            canCheckOut
-                                ? 'En jornada'
-                                : canCheckIn
-                                    ? 'Disponible'
-                                    : 'Finalizado',
+                            _isLoadingTodayAttendance
+                                ? 'Cargando...'
+                                : canCheckOut
+                                    ? 'En jornada'
+                                    : canCheckIn
+                                        ? 'Disponible'
+                                        : 'Finalizado',
                             style: TextStyle(color: colors.primary, fontWeight: FontWeight.w700),
                           ),
                         )
@@ -224,36 +422,69 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               SizedBox(
                                 width: double.infinity,
                                 child: ElevatedButton.icon(
-                                  onPressed: canCheckIn ? _checkIn : null,
-                                  icon: const Icon(Icons.play_circle_fill_rounded),
-                                  label: const Text('Registrar Entrada'),
+                                  onPressed: (canCheckIn && !_isCheckingIn && !_isLoadingTodayAttendance) ? _checkIn : null,
+                                  icon: _isCheckingIn 
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                        ),
+                                      )
+                                    : const Icon(Icons.play_circle_fill_rounded),
+                                  label: Text(_isCheckingIn ? 'Marcando...' : 'Registrar Entrada'),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
-                                  onPressed: canLunchOut ? _lunchOut : null,
-                                  icon: const Icon(Icons.restaurant_menu),
-                                  label: const Text('SA ALM'),
+                                  onPressed: (canLunchOut && !_isLunchOut && !_isLoadingTodayAttendance) ? _lunchOut : null,
+                                  icon: _isLunchOut 
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.restaurant_menu),
+                                  label: Text(_isLunchOut ? 'Marcando...' : 'SA ALM'),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
-                                  onPressed: canLunchIn ? _lunchIn : null,
-                                  icon: const Icon(Icons.replay_circle_filled),
-                                  label: const Text('EN ALM'),
+                                  onPressed: (canLunchIn && !_isLunchIn && !_isLoadingTodayAttendance) ? _lunchIn : null,
+                                  icon: _isLunchIn 
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.replay_circle_filled),
+                                  label: Text(_isLunchIn ? 'Marcando...' : 'EN ALM'),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
-                                  onPressed: canCheckOut ? _checkOut : null,
-                                  icon: const Icon(Icons.stop_circle_outlined),
-                                  label: const Text('Sa. Trabajo'),
+                                  onPressed: (canCheckOut && !_isCheckingOut && !_isLoadingTodayAttendance) ? _checkOut : null,
+                                  icon: _isCheckingOut 
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.stop_circle_outlined),
+                                  label: Text(_isCheckingOut ? 'Marcando...' : 'Sa. Trabajo'),
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -274,17 +505,34 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               children: [
                                 Expanded(
                                   child: ElevatedButton.icon(
-                                    onPressed: canCheckIn ? _checkIn : null,
-                                    icon: const Icon(Icons.play_circle_fill_rounded),
-                                    label: const Text('Registrar Entrada'),
+                                    onPressed: (canCheckIn && !_isCheckingIn && !_isLoadingTodayAttendance) ? _checkIn : null,
+                                    icon: _isCheckingIn 
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                          ),
+                                        )
+                                      : const Icon(Icons.play_circle_fill_rounded),
+                                    label: Text(_isCheckingIn ? 'Marcando...' : 'Registrar Entrada'),
                                   ),
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: canLunchOut ? _lunchOut : null,
-                                    icon: const Icon(Icons.restaurant_menu),
-                                    label: const Text('Sa. Almuerzo'),
+                                    onPressed: (canLunchOut && !_isLunchOut && !_isLoadingTodayAttendance) ? _lunchOut : null,
+                                    icon: _isLunchOut 
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.restaurant_menu),
+                                    label: Text(_isLunchOut ? 'Marcando...' : 'Sa. Almuerzo'),
                                   ),
                                 ),
                               ],
@@ -294,17 +542,33 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: canLunchIn ? _lunchIn : null,
-                                    icon: const Icon(Icons.replay_circle_filled),
-                                    label: const Text('En. Almuerzo'),
+                                    onPressed: (canLunchIn && !_isLunchIn && !_isLoadingTodayAttendance) ? _lunchIn : null,
+                                    icon: _isLunchIn 
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.replay_circle_filled),
+                                    label: Text(_isLunchIn ? 'Marcando...' : 'En. Almuerzo'),
                                   ),
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: canCheckOut ? _checkOut : null,
-                                    icon: const Icon(Icons.stop_circle_outlined),
-                                    label: const Text('Salida Trabajo'),
+                                    onPressed: (canCheckOut && !_isCheckingOut && !_isLoadingTodayAttendance) ? _checkOut : null,
+                                    icon: _isCheckingOut 
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.stop_circle_outlined),
+                                    label: Text(_isCheckingOut ? 'Marcando...' : 'Salida Trabajo'),
                                   ),
                                 ),
                               ],

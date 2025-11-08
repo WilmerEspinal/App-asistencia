@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
+import '../services/token_service.dart';
+import '../models/login_response.dart';
+import '../config/api_config.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -24,22 +28,72 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 800));
 
-    final String user = _userController.text.trim();
-    final String pass = _passController.text;
+    final String username = _userController.text.trim();
+    final String password = _passController.text;
 
-    if (user.toLowerCase() == 'admin' && pass == '1234') {
+    try {
+      final LoginResponse response = await AuthService.login(username, password);
+      
       if (!mounted) return;
-      Navigator.of(context).pushReplacementNamed('/attendance');
-    } else {
+      
+      if (response.success && response.user != null && response.token != null) {
+        // Guardar token y usuario en almacenamiento local
+        await TokenService.saveToken(response.token!);
+        await TokenService.saveUser(response.user!);
+        
+        print('✅ LoginScreen: Token y usuario guardados exitosamente');
+        
+        // Login exitoso y usuario es trabajador
+        Navigator.of(context).pushReplacementNamed('/attendance');
+      } else {
+        // Mostrar mensaje de error
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response.message),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Credenciales inválidas')),
+        SnackBar(
+          content: Text('Error inesperado: ${e.toString()}'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: 'Info',
+            textColor: Colors.white,
+            onPressed: () => _showConnectionInfo(),
+          ),
+        ),
       );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
 
-    if (mounted) setState(() => _isLoading = false);
+  void _showConnectionInfo() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Información de Conexión'),
+        content: SingleChildScrollView(
+          child: Text(
+            ApiConfig.getConfigInfo(),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -135,7 +189,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   obscureText: _isObscure,
                                   decoration: InputDecoration(
                                     labelText: 'Contraseña',
-                                    hintText: 'Ej: 1234',
+                                    hintText: 'Ej: 123456',
                                     prefixIcon: const Icon(Icons.lock_outline),
                                     suffixIcon: IconButton(
                                       onPressed: () => setState(() => _isObscure = !_isObscure),
@@ -166,12 +220,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Usuario: admin  •  Clave: 1234',
+                            'Solo usuarios con rol administrativo pueden acceder',
                             textAlign: TextAlign.center,
                             style: Theme.of(context)
                                 .textTheme
                                 .labelMedium
-                                ?.copyWith(color: Colors.black.withOpacity(0.5)),
+                                ?.copyWith(color: Colors.black.withOpacity(0.6)),
                           ),
                         ],
                       ),

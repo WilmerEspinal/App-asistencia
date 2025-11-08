@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:asistencia/theme.dart';
-import 'package:asistencia/screens/login_screen.dart';
-import 'package:asistencia/screens/attendance_screen.dart';
+import 'package:app_asistencia/theme.dart';
+import 'package:app_asistencia/screens/login_screen.dart';
+import 'package:app_asistencia/screens/attendance_screen.dart';
 
 void main() {
   runApp(const MyApp());
@@ -22,6 +22,6 @@ class MyApp extends StatelessWidget {
         '/': (context) => const LoginScreen(),
         '/attendance': (context) => const AttendanceScreen(),
       },
-    );
+    );  
   }
 }
